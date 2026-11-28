@@ -6,7 +6,10 @@
   const TEXT = /\.(md|json|txt)$/i;
   const MEDIA = /^(Evrynthing\/Media|Home\/Photos)\/[^/]+\.(png|jpe?g|webp|gif)$/i;
   const MAX_BIN = 8 * 1024 * 1024;
-  const isBin = (p) => MEDIA.test(String(p || ''));
+  const SCAN = /^Home\/Scans\/[^/]+\.glb$/;
+  const MAX_SCAN = 16 * 1024 * 1024;
+  const isBin = (p) => MEDIA.test(String(p || '')) || SCAN.test(String(p || ''));
+  const maxOf = (p) => (SCAN.test(String(p || '')) ? MAX_SCAN : MAX_BIN);
   function create(opts) {
     const store = opts.store, SM = opts.SyncModel, GH = opts.PhoneGitHub, fetchFn = opts.fetch;
     const now = opts.now || (() => Date.now());
@@ -41,10 +44,10 @@
       const f = await store.get('files', p); return f ? f.b64 : null;
     }
     async function writeBin(p, b64) {
-      if (!keep(p) || !isBin(p)) throw new Error('Pictures can only go into Evrynthing/Media or Home/Photos (png, jpg, webp or gif).');
+      if (!keep(p) || !isBin(p)) throw new Error('Pictures can only go into Evrynthing/Media or Home/Photos (png, jpg, webp or gif), and 3D scans into Home/Scans (glb).');
       b64 = String(b64 || '').replace(/\s+/g, '');
       if (!b64 || !/^[A-Za-z0-9+/]+=*$/.test(b64)) throw new Error('That picture could not be read.');
-      if (b64.length * 0.75 > MAX_BIN) throw new Error('That picture is bigger than 8 MB.');
+      if (b64.length * 0.75 > maxOf(p)) throw new Error(SCAN.test(p) ? 'That scan is bigger than 16 MB.' : 'That picture is bigger than 8 MB.');
       const f = await store.get('files', p), o = await store.get('outbox', p);
       if (!o && f && f.b64 === b64) return false;
       await store.put('outbox', p, o ? Object.assign(o, { b64, del: false, at: iso() }) : { path: p, bin: true, b64, base: f ? f.sha : null, copy: false, at: iso() });
@@ -74,7 +77,7 @@
       return true;
     }
     async function remove(p) {
-      const home = /^Home\/([^/]+\.md|Photos\/[^/]+)$/.test(String(p || ''));
+      const home = /^Home\/([^/]+\.md|Photos\/[^/]+|Scans\/[^/]+\.glb)$/.test(String(p || ''));
       if (!keep(p) || !(SM.isCopy(p) || home)) throw new Error('Only a copy kept beside a page, or a thing in the Home, can be removed from the phone.');
       const f = await store.get('files', p), o = await store.get('outbox', p);
       if (!f) { if (o) { await store.del('outbox', p); tell({ pending: await pending() }); } return !!o; }
@@ -87,7 +90,7 @@
       const head = await c.head();
       if (head === (await store.get('meta', 'head')) && (await store.get('meta', 'pics'))) return { pulled: 0, head };
       const cm = await c.commit(head);
-      const entries = (await c.tree(cm.tree)).filter((e) => e.type === 'blob' && keep(e.path) && !(isBin(e.path) && e.size > MAX_BIN));
+      const entries = (await c.tree(cm.tree)).filter((e) => e.type === 'blob' && keep(e.path) && !(isBin(e.path) && e.size > maxOf(e.path)));
       const remote = new Map(entries.map((e) => [e.path, e.sha]));
       const local = new Map((await store.all('files')).map((f) => [f.path, f]));
       const todo = entries.filter((e) => !local.has(e.path) || local.get(e.path).sha !== e.sha);

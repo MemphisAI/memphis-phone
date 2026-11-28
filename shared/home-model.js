@@ -95,7 +95,8 @@
       where: where[0] || null, what: uniq(asList(fm.what).map(unlink).map(cleanKind).filter(Boolean)),
       with: uniq(asList(fm.with).map(unlink).filter(Boolean)),
       isbn: typeof fm.isbn === 'string' && /^\d{13}$/.test(fm.isbn) ? fm.isbn : null, author: asList(fm.author).map(unlink), published: typeof fm.published === 'string' ? fm.published : null,
-      placeholder: fm.placeholder === 'true', count: cleanCount(fm.count) };
+      placeholder: fm.placeholder === 'true', count: cleanCount(fm.count), scan: typeof fm.scan === 'string' && okScan(fm.scan) ? fm.scan : null, spot: cleanSpot(fm.spot), turn: cleanTurn(fm.turn),
+      built: cleanBuilt(fm.built), floor: asList(fm.floor).map(unlink)[0] || null, walls: asList(fm.walls).map(unlink)[0] || null, pieces: cleanPieces(asList(fm.pieces).map(pieceFrom).filter(Boolean)) };
   }
   const PLACEHOLDER_WORDS = 'A placeholder: give it a photo and a few words, or remove it.';
   const PLACEHOLDERS = [
@@ -118,8 +119,11 @@
     for (const it of items) {
       if (lower(it.name) === lower(name)) continue;
       const p = {};
-      if (it.where && lower(it.where) === lower(name)) p.where = up;
+      if (it.where && lower(it.where) === lower(name)) { p.where = up; if (it.spot) { p.spot = null; p.turn = null; } }
       if ((it.with || []).some((w) => lower(w) === lower(name))) p.with = it.with.filter((w) => lower(w) !== lower(name));
+      if (it.floor && lower(it.floor) === lower(name)) p.floor = null;
+      if (it.walls && lower(it.walls) === lower(name)) p.walls = null;
+      if ((it.pieces || []).some((x) => lower(x.of) === lower(name))) p.pieces = it.pieces.filter((x) => lower(x.of) !== lower(name));
       if (Object.keys(p).length) out.push({ name: it.name, p });
     }
     return out;
@@ -142,7 +146,7 @@
       if (skip && /^\s+-/.test(line)) continue;
       skip = null;
       const k = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
-      if (k && (PARENTS.includes(k[1]) || k[1] === 'count') && Object.prototype.hasOwnProperty.call(p || {}, k[1])) { old[k[1]] = true; if (k[2].trim() === '') skip = k[1]; continue; }
+      if (k && (PARENTS.includes(k[1]) || FIELDS.includes(k[1])) && Object.prototype.hasOwnProperty.call(p || {}, k[1])) { old[k[1]] = true; if (k[2].trim() === '') skip = k[1]; continue; }
       keep.push(line);
     }
     const add = [];
@@ -150,11 +154,56 @@
     if (p && 'what' in p) { const w = uniq(asList(p.what).map(cleanKind).filter(Boolean)); if (w.length) add.push('what: ' + fmList(w)); }
     if (p && 'with' in p) { const w = uniq(asList(p.with).map(unlink).map(cleanName).filter(Boolean)); if (w.length) add.push('with: ' + fmList(w.map(link))); }
     if (p && 'count' in p) { const n = cleanCount(p.count); if (n > 1) add.push('count: ' + n); }
+    if (p && 'scan' in p && p.scan && okScan(p.scan)) add.push('scan: ' + p.scan);
+    if (p && 'spot' in p && cleanSpot(p.spot)) add.push('spot: [' + cleanSpot(p.spot).join(', ') + ']');
+    if (p && 'turn' in p && p.turn != null && cleanTurn(p.turn)) add.push('turn: ' + cleanTurn(p.turn));
+    if (p && 'built' in p && cleanBuilt(p.built)) add.push('built: [' + cleanBuilt(p.built).join(', ') + ']');
+    if (p && 'floor' in p && p.floor) add.push('floor: ' + fmList([link(cleanName(unlink(p.floor)))]));
+    if (p && 'walls' in p && p.walls) add.push('walls: ' + fmList([link(cleanName(unlink(p.walls)))]));
+    if (p && 'pieces' in p) { const ps = cleanPieces(p.pieces); if (ps.length) add.push('pieces: ' + fmList(ps.map(pieceText))); }
     let at = keep.length;
     for (let i = keep.length - 1; i >= 0; i--) if (/^(home|added|photo):/.test(keep[i])) { at = i + 1; break; }
     keep.splice(at, 0, ...add);
     return '---' + NL + keep.join(NL) + NL + '---' + NL + (m ? (body.startsWith(NL) ? '' : NL) + body : NL + body);
   }
+  const FIELDS = ['count', 'scan', 'spot', 'turn', 'built', 'floor', 'walls', 'pieces'];
+  const SCANS = 'Home/Scans';
+  const okScan = (f) => /^[a-z0-9-]+-\d{8}-\d{6}\.glb$/.test(String(f || ''));
+  const scanName = (name, when) => photoName(name, when, 'glb');
+  function cleanSpot(v) {
+    const a = Array.isArray(v) ? v : typeof v === 'string' ? v.replace(/[[\]]/g, '').split(',') : null;
+    if (!a || a.length !== 3) return null;
+    const n = a.map((x) => Number(String(x).trim()));
+    if (!n.every((x) => Number.isFinite(x) && Math.abs(x) <= 1000)) return null;
+    return n.map((x) => Math.round(x * 1000) / 1000 + 0);
+  }
+  function cleanTurn(v) { const n = Number(v); if (!Number.isFinite(n)) return 0; const t = ((n % 360) + 360) % 360; return Math.round(t * 10) / 10; }
+  function cleanBuilt(v) {
+    const a = Array.isArray(v) ? v : typeof v === 'string' ? v.replace(/[[\]]/g, '').split(',') : null;
+    if (!a || a.length !== 3) return null;
+    const n = a.map((x) => Number(String(x).trim()));
+    if (!n.every((x) => Number.isFinite(x))) return null;
+    return n.map((x) => Math.round(Math.min(50, Math.max(0.5, x)) * 100) / 100);
+  }
+  const PIECE = /^(.+?) @ (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)(?: turn (-?\d+(?:\.\d+)?))?$/;
+  function pieceFrom(s) {
+    if (s && typeof s === 'object') return s;
+    const m = PIECE.exec(String(s || '').trim()); if (!m) return null;
+    return { of: unlink(m[1]), spot: [+m[2], +m[3], +m[4]], turn: m[5] != null ? +m[5] : 0 };
+  }
+  function cleanPieces(list) {
+    const out = [];
+    for (const p of Array.isArray(list) ? list : list ? [list] : []) {
+      const x = pieceFrom(p); if (!x) continue;
+      const of = cleanName(unlink(x.of)), spot = cleanSpot(x.spot);
+      if (of && spot) out.push({ of, spot, turn: cleanTurn(x.turn) });
+      if (out.length >= 200) break;
+    }
+    return out;
+  }
+  const pieceText = (p) => p.of + ' @ ' + p.spot.join(' ') + (p.turn ? ' turn ' + p.turn : '');
+  const isMaterial = (it) => (it.what || []).some((k) => lower(k) === 'material') && !!it.photo;
+  const isAppliance = (it) => (it.what || []).some((k) => lower(k) === 'appliance');
   function cleanCount(v) { const n = Math.floor(Number(v)); return Number.isFinite(n) && n >= 1 ? Math.min(n, 9999) : 1; }
   function renamePlan(items, from, to) {
     const out = [];
@@ -163,6 +212,9 @@
       const p = {};
       if (it.where && lower(it.where) === lower(from)) p.where = to;
       if ((it.with || []).some((w) => lower(w) === lower(from))) p.with = it.with.map((w) => (lower(w) === lower(from) ? to : w));
+      if (it.floor && lower(it.floor) === lower(from)) p.floor = to;
+      if (it.walls && lower(it.walls) === lower(from)) p.walls = to;
+      if ((it.pieces || []).some((x) => lower(x.of) === lower(from))) p.pieces = it.pieces.map((x) => (lower(x.of) === lower(from) ? Object.assign({}, x, { of: to }) : x));
       if (Object.keys(p).length) out.push({ name: it.name, p });
     }
     return out;
@@ -222,6 +274,22 @@
     if ('what' in o) out.what = uniq(asList(o.what).map(cleanKind).filter(Boolean)).slice(0, 12);
     if ('with' in o) out.with = uniq(asList(o.with).map((n) => real(unlink(n))).filter((n) => n && lower(n) !== lower(name))).slice(0, 30);
     if ('count' in o) out.count = cleanCount(o.count);
+    if ('spot' in o) { if (o.spot == null) { out.spot = null; out.turn = null; } else { const s = cleanSpot(o.spot); if (!s) return { error: 'That is not a spot in the room.' }; out.spot = s; } }
+    if ('turn' in o && !('turn' in out)) out.turn = o.turn == null ? null : cleanTurn(o.turn);
+    if ('where' in out && !('spot' in o)) { const me = items.find((x) => lower(x.name) === lower(name)); if (me && lower(me.where || '') !== lower(out.where || '') && me.spot) { out.spot = null; out.turn = null; } }
+    if ('built' in o) { if (o.built == null) out.built = null; else { const b = cleanBuilt(o.built); if (!b) return { error: 'A room needs a width, a depth and a height.' }; out.built = b; } }
+    for (const k of ['floor', 'walls']) {
+      if (!(k in o)) continue;
+      if (!o[k]) { out[k] = null; continue; }
+      const m = items.find((x) => lower(x.name) === lower(unlink(o[k])));
+      if (!m || !isMaterial(m)) return { error: 'Only a material (a thing of the kind Material, with a photo) can cover the ' + k + '.' };
+      out[k] = m.name;
+    }
+    if ('pieces' in o) {
+      const ps = [];
+      for (const p of cleanPieces(o.pieces)) { const m = items.find((x) => lower(x.name) === lower(p.of)); if (m && m.scan) ps.push(Object.assign({}, p, { of: m.name })); }
+      out.pieces = ps;
+    }
     return out;
   }
   function topLevel(items) { const by = byName(items); return items.filter((it) => !it.where || !by.has(lower(it.where))); }
@@ -280,5 +348,5 @@
   }
   return { DIR, PHOTOS, ORIGINALS, MAX_NAME, MAX_WORDS, PHOTO_MAX, PHOTO_Q, cleanName, freeName, notePath, itemName, photoName, okPhoto,
     cleanWords, mergeWords, makeNote, parseNote, withWords, firstLine, sortItems, day,
-    cleanCount, renamePlan, search, PLACEHOLDERS, PLACEHOLDER_WORDS, removalPlan, withPhoto, cleanBook, PARENTS, cleanKind, unlink, link, setParents, checkParents, inside, pathOf, canPlace, countInside, topLevel, kinds, together };
+    FIELDS, SCANS, okScan, scanName, cleanSpot, cleanTurn, isAppliance, cleanBuilt, cleanPieces, pieceFrom, pieceText, isMaterial, cleanCount, renamePlan, search, PLACEHOLDERS, PLACEHOLDER_WORDS, removalPlan, withPhoto, cleanBook, PARENTS, cleanKind, unlink, link, setParents, checkParents, inside, pathOf, canPlace, countInside, topLevel, kinds, together };
 });

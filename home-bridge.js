@@ -6,7 +6,7 @@
   async function readItem(name) {
     const text = await E.read(HM.notePath(name)); if (text == null) return null;
     const it = HM.parseNote(text);
-    return { name, words: it.placeholder && it.words === HM.PLACEHOLDER_WORDS ? '' : it.words, placeholder: it.placeholder, count: it.count, photo: it.photo, added: it.added, where: it.where, what: it.what, with: it.with, isbn: it.isbn, author: it.author, published: it.published, text };
+    return { name, words: it.placeholder && it.words === HM.PLACEHOLDER_WORDS ? '' : it.words, placeholder: it.placeholder, count: it.count, scan: it.scan, spot: it.spot, turn: it.turn, built: it.built, floor: it.floor, walls: it.walls, pieces: it.pieces, photo: it.photo, added: it.added, where: it.where, what: it.what, with: it.with, isbn: it.isbn, author: it.author, published: it.published, text };
   }
   async function list() {
     if (!(await E.signedIn())) { location.href = 'index.html'; return { ok: false, error: 'Not signed in.' }; }
@@ -66,7 +66,7 @@
     const text = HM.setParents(it.text, c);
     try { await E.write(HM.notePath(it.name), text); } catch (e) { return { ok: false, error: String(e.message || e) }; }
     const now = HM.parseNote(text);
-    return { ok: true, where: now.where, what: now.what, with: now.with, count: now.count };
+    return { ok: true, where: now.where, what: now.what, with: now.with, count: now.count, spot: now.spot, turn: now.turn };
   }
   async function setPhoto(name, o) {
     const it = await readItem(String(name || ''));
@@ -87,8 +87,35 @@
       for (const c of HM.removalPlan(all, it.name)) { const o = await readItem(c.name); if (o) { await E.write(HM.notePath(c.name), HM.setParents(o.text, c.p)); if ('where' in c.p) moved++; } }
       await E.remove(HM.notePath(it.name));
       if (it.photo && HM.okPhoto(it.photo) && !all.some((x) => x.name !== it.name && x.photo === it.photo)) await E.remove(HM.PHOTOS + '/' + it.photo).catch(() => false);
+      if (it.scan) await E.remove(HM.SCANS + '/' + it.scan).catch(() => false);
     } catch (e) { return { ok: false, error: String(e.message || e) }; }
     return { ok: true, moved, up: it.where || null };
+  }
+  const b64Of = (u) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  async function setScan(name, o) {
+    const it = await readItem(String(name || ''));
+    if (!it) return { ok: false, error: 'That thing is no longer in the Home.' };
+    o = o || {};
+    if (o.remove) {
+      try { await E.write(HM.notePath(it.name), HM.setParents(it.text, { scan: null })); if (it.scan) await E.remove(HM.SCANS + '/' + it.scan).catch(() => false); }
+      catch (e) { return { ok: false, error: String(e.message || e) }; }
+      return { ok: true, scan: null };
+    }
+    const u = o.light instanceof ArrayBuffer ? new Uint8Array(o.light) : ArrayBuffer.isView(o.light) ? new Uint8Array(o.light.buffer, o.light.byteOffset, o.light.byteLength) : null;
+    if (!u || u.length < 20 || String.fromCharCode(u[0], u[1], u[2], u[3]) !== 'glTF') return { ok: false, error: 'That scan could not be read.' };
+    const file = HM.scanName(it.name, Date.now());
+    try {
+      await E.writeBin(HM.SCANS + '/' + file, b64Of(u));
+      await E.write(HM.notePath(it.name), HM.setParents(it.text, { scan: file }));
+      if (it.scan && it.scan !== file) await E.remove(HM.SCANS + '/' + it.scan).catch(() => false);
+    } catch (e) { return { ok: false, error: String(e.message || e) }; }
+    return { ok: true, scan: file };
+  }
+  async function scan(file) {
+    if (!HM.okScan(file)) return null;
+    const b64 = await E.readBin(HM.SCANS + '/' + file); if (!b64) return null;
+    const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
   }
   async function rename(name, newName) {
     const it = await readItem(String(name || ''));
@@ -124,5 +151,5 @@
   async function book(isbn) { return window.HomeBooks.findBook(String(isbn || '').slice(0, 40), window.fetch.bind(window)); }
   function onChanged(fn) { const f = () => fn(); document.addEventListener('phone-synced', f); return () => document.removeEventListener('phone-synced', f); }
   document.addEventListener('focusin', (e) => { if (e.target && /^(TEXTAREA|INPUT)$/.test(e.target.tagName) && e.target.type !== 'file') setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300); });
-  window.homeAPI = { phone: true, keepsOriginal: false, list, photo, add, save, parents, setPhoto, remove, rename, placeholders, book, onChanged };
+  window.homeAPI = { phone: true, keepsOriginal: false, list, photo, add, save, parents, setPhoto, setScan, scan, remove, rename, placeholders, book, onChanged };
 })();

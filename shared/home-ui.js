@@ -1,6 +1,7 @@
 'use strict';
 (function () {
   const API = window.homeAPI, HM = window.HomeModel;
+  const SCRIPT_URL = (document.currentScript && document.currentScript.src) || location.href;
   const PH = window.Phone && window.Phone.ui ? window.Phone : null;
   const $ = (id) => document.getElementById(id);
   const IC = (n, s) => (window.BladesIcon ? window.BladesIcon(n, s || 18) : '');
@@ -65,12 +66,15 @@
     if (screen.k === 'add' && next.k !== 'add') kept = dirtyAdd() ? { small: draft.small, original: draft.original, url: draft.url, name: draft.nameEl.value, words: draft.wordsEl.value, where: draft.where, what: draft.what.slice() } : null;
     if (screen.k === 'item' && editing()) await saveWords(true);
     if (screen.k === 'books') { camStop(); booksUi = null; }
+    if (screen.k === 'scene') closeScene();
     closeChooser();
   }
   function top() { try { view.scrollTop = 0; window.scrollTo(0, 0); } catch (e) {   } }
   function draw() {
     if (screen.k === 'add') return drawAdd();
     if (screen.k === 'books') return drawBooks();
+    if (screen.k === 'scene') return drawScene();
+    if (screen.k === 'library') return drawLibrary();
     if (screen.k === 'item') { const it = find(screen.name); if (it) return drawItem(it); screen = { k: 'list' }; }
     drawList();
   }
@@ -80,7 +84,7 @@
     if (my !== seq) return;
     if (!r || !r.ok) { view.innerHTML = ''; view.appendChild(el('div', 'empty', '<h1>The Home could not open</h1><p>' + esc(r && r.error || 'Unknown') + '</p>')); return; }
     items = r.items || [];
-    if (screen.k === 'books') return;
+    if (screen.k === 'books' || screen.k === 'scene') return;
     const typingIn = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && view.contains(a)); };
     if (redraw !== true && (screen.k === 'add' || (screen.k === 'item' && editing()) || chooserOpen() || typingIn())) return;
     draw();
@@ -126,7 +130,11 @@
         b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', mode === k ? 'true' : 'false');
         seg.appendChild(b);
       }
-      body.appendChild(seg);
+      const toOpen = window.HomeScene.homeToOpen(items, (() => { try { return localStorage.getItem('home.last3d'); } catch (e) { return null; } })());
+      const bar = el('div', 'segrow'); bar.appendChild(seg);
+      bar.appendChild(button('bl-btn coal sm lib3d', '<span>Library</span>', () => go({ k: 'library' })));
+      if (toOpen) bar.appendChild(button('bl-btn gold sm walk3d', IC('apps', 13) + '<span>Walk ' + esc(toOpen) + ' in 3D</span>', () => go({ k: 'scene', name: toOpen })));
+      body.appendChild(bar);
       if (mode === 'all') body.appendChild(grid(items, { where: true }));
       else {
         const topl = HM.topLevel(items);
@@ -221,7 +229,7 @@
   function drawAdd() {
     const into = screen.where && find(screen.where) ? find(screen.where).name : null;
     chrome(into ? 'Add to ' + into : 'Add a thing', '', true, null);
-    draft = { small: null, original: null, url: null, where: into, what: [] };
+    draft = { small: null, original: null, url: null, where: into, what: (screen.what || []).slice() };
     if (kept && !into) { draft.where = kept.where || null; }
     view.innerHTML = '';
     const f = el('form', 'add'); f.noValidate = true;
@@ -493,6 +501,239 @@
     show('done', cover, a.name, [by, b.year].filter(Boolean).join(', ') + (where ? ' · added to ' + where : ' · added'), button('bl-btn ghost sm', 'Open', () => go({ k: 'item', name: a.name })));
   }
   async function itemsNow() { const r = await API.list().catch(() => null); if (r && r.ok) items = r.items || []; }
+  const load3d = (f) => import(new URL('3d/' + f, SCRIPT_URL).href);
+  async function addScan(it, file, line) {
+    if (/\.(usdz|reality|obj|ply|stl|fbx)$/i.test(file.name)) { toast('Export the scan as GLB in the scanner app: this file is ' + file.name.split('.').pop().toUpperCase() + '.', 6000); return false; }
+    if (file.size > 400 * 1024 * 1024) { toast('That scan is bigger than 400 MB: scan a smaller area.', 6000); return false; }
+    const say = (t) => { if (line) line.textContent = t; };
+    try {
+      say('Reading the scan...');
+      const buf = await file.arrayBuffer();
+      const L = await load3d('home-3d-light.js');
+      say('Making the light copy for every device... (a large room takes a little while)');
+      const r = await L.makeLight(buf);
+      say('Saving...');
+      const s = await API.setScan(it.name, { light: r.glb, original: API.keepsOriginal ? buf : null });
+      if (!s || !s.ok) { say(''); toast((s && s.error) || 'The scan could not be saved.', 6000); return false; }
+      say('');
+      toast('The scan is in: ' + r.tris.toLocaleString('en-GB') + ' triangles' + (r.before > r.tris ? ' (from ' + r.before.toLocaleString('en-GB') + ')' : '') + ', ' + (r.bytes / 1048576).toFixed(1) + ' MB on every device.', 6000);
+      await load(true);
+      return true;
+    } catch (e) { say(''); toast(e && e.message ? e.message : 'The scan could not be read.', 7000); return false; }
+  }
+  function scanField(it) {
+    const f = el('div', 'field', '<span>3D</span>'), row = el('div', 'chips'), line = el('p', 'hint scanline', '');
+    const pick = el('input'); pick.type = 'file'; pick.hidden = true;
+    pick.addEventListener('change', async () => { const file = pick.files && pick.files[0]; pick.value = ''; if (!file) return; row.classList.add('busy'); await addScan(it, file, line); row.classList.remove('busy'); });
+    if (window.HomeScene.has3D(items, it)) row.appendChild(button('bl-btn gold sm', IC('apps', 13) + '<span>Open in 3D</span>', () => go({ k: 'scene', name: it.name })));
+    row.appendChild(button('bl-btn coal sm', IC(it.scan ? 'split' : 'plus', 13) + '<span>' + (it.scan ? 'Replace the scan' : 'Add a 3D scan (GLB)') + '</span>', () => pick.click()));
+    if (it.scan) row.appendChild(twice('bl-btn ghost sm danger', 'Take the scan away', 'Tap again to take it away', async () => {
+      const r = await API.setScan(it.name, { remove: true }).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+      if (!r || !r.ok) toast((r && r.error) || 'It could not be taken away.', 5000); else { toast('The scan is taken away' + (API.phone ? '.' : ' (kept in the vault trash).')); await load(true); }
+    }));
+    if (!it.scan && !it.built) row.appendChild(button('bl-btn coal sm', '<span>Build it as a room</span>', async () => {
+      const r = await API.parents(it.name, { built: [4, 4, 2.5] }).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+      if (!r || !r.ok) { toast((r && r.error) || 'It could not be saved.', 5000); return; }
+      await load(true); go({ k: 'scene', name: it.name });
+    }));
+    if (it.built) row.appendChild(twice('bl-btn ghost sm danger', 'Stop building it', 'Tap again: its size, surfaces and pieces go', async () => {
+      const r = await API.parents(it.name, { built: null, floor: null, walls: null, pieces: [] }).catch(() => null);
+      if (!r || !r.ok) toast('It could not be saved.'); else { toast(it.name + ' is no longer a built room.'); await load(true); }
+    }));
+    f.append(row, line, pick);
+    if (!it.scan) f.appendChild(el('p', 'hint', it.built ? it.name + ' is built from scratch: ' + it.built.join(' × ') + ' m, ' + (it.pieces || []).length + ' from the library in it.' : 'Scan it with 3d Scanner App on the iPhone, export it as GLB, and add the file here. Or build it as a room from scratch.'));
+    return f;
+  }
+  let scene3d = null, sceneSeq = 0;
+  function closeScene() { sceneSeq++; if (scene3d) { try { scene3d.dispose(); } catch (e) {   } scene3d = null; } }
+  let mode3d = 'real'; try { if (localStorage.getItem('home.3dmode') === 'source') mode3d = 'source'; } catch (e) {   }
+  async function drawScene() {
+    const it = find(screen.name); if (!it) { screen = { k: 'list' }; return draw(); }
+    closeScene();
+    const my = ++sceneSeq;
+    chrome(it.name, 'In 3D', true, null);
+    view.innerHTML = '';
+    const wrap = el('div', 'scene3d');
+    const stage = el('div', 'stage'), status = el('p', 'stline', 'Opening the scan...');
+    stage.appendChild(status);
+    const panel = el('div', 'panel3d');
+    wrap.append(stage, panel); view.appendChild(wrap);
+    let S;
+    const tree = () => window.HomeScene.sceneTree(items, it.name);
+    let selected = null;
+    try {
+      const M = await load3d('home-3d.js');
+      if (my !== sceneSeq) return;
+      S = await M.openScene(stage, { tree: tree(), mode: mode3d, scanData: (file) => API.scan(file), photoUrl: (file) => photoUrl(file), onSelect: (n) => { selected = n; drawPanel(); } });
+      if (my !== sceneSeq) { S.dispose(); return; }
+    } catch (e) { status.textContent = (e && e.message) || 'The 3D view could not open.'; return; }
+    scene3d = S; status.remove();
+    if (!it.scan && !it.built && !tree().nodes.length) stage.appendChild(el('p', 'stnote', it.name + ' has no scan: things are placed on the floor grid.'));
+    const refresh = async () => { await load(true); if (scene3d !== S) return; await S.setTree(tree()); drawPanel(); };
+    const lit = new Set();
+    const showLit = () => S.highlight([...lit]);
+    const panelBody = el('div', 'p3body');
+    const seg = el('div', 'seg');
+    for (const [k, label] of [['real', 'Real'], ['source', 'Source']]) {
+      const b = button('sg' + (mode3d === k ? ' on' : ''), esc(label), () => { mode3d = k; try { localStorage.setItem('home.3dmode', k); } catch (e) {   } S.setMode(k); seg.querySelectorAll('.sg').forEach((x) => x.classList.toggle('on', x === b)); });
+      seg.appendChild(b);
+    }
+    const tools = el('div', 'chips tools3d');
+    const ceil = button('bl-btn coal sm', '<span>Show the ceiling</span>', () => { const on = !S.ceiling(); S.setCeiling(on); ceil.innerHTML = '<span>' + (on ? 'Hide the ceiling' : 'Show the ceiling') + '</span>'; });
+    let topOn = false;
+    const topB = button('bl-btn coal sm', '<span>Top view</span>', () => { topOn = !topOn; S.topView(topOn); topB.innerHTML = '<span>' + (topOn ? 'Back from the top' : 'Top view') + '</span>'; });
+    tools.append(ceil, topB, button('bl-btn ghost sm', '<span>Start view</span>', () => { topOn = false; topB.innerHTML = '<span>Top view</span>'; S.reset(); }));
+    panel.append(seg, tools, el('p', 'hint', (API.phone ? 'Drag to turn, pinch to come closer, drag with two fingers to slide. ' : 'Drag to turn, scroll to come closer, right-drag to slide. ') + 'Double-tap a spot to walk there; tap a thing to choose it.'), panelBody);
+    scene3d.panel = panel;
+    function drawPanel() {
+      if (scene3d !== S) return;
+      panelBody.innerHTML = '';
+      const t = tree();
+      const placed = t.nodes, apps = placed.filter((n) => n.appliance);
+      if (t.root && t.root.built) builtPanel(t);
+      if (selected && placed.some((n) => n.name === selected)) {
+        const n = placed.find((x) => x.name === selected), thing = find(selected);
+        const box = el('section', 'sel3d');
+        box.appendChild(el('div', 'selhead', '<b>' + esc(n.name) + '</b><span>' + esc(n.appliance ? 'Appliance · ' : '') + 'in ' + esc(n.parent) + '</span>'));
+        const save = async (p) => {
+          S.moveNode(n.name, p.spot, p.turn);
+          const r = await API.parents(n.name, p).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+          if (!r || !r.ok) { toast((r && r.error) || 'It could not be saved.', 5000); await refresh(); return; }
+          await load(true); if (scene3d === S) drawPanel();
+        };
+        const turnBy = (d) => save({ turn: (n.turn || 0) + d });
+        const nudge = (dx, dy, dz) => save({ spot: [n.spot[0] + dx, n.spot[1] + dy, n.spot[2] + dz] });
+        const r1 = el('div', 'chips');
+        const TURN = fine ? 1 : 15;
+        r1.append(button('bl-btn gold sm', '<span>Move it</span>', () => { toast('Tap where ' + n.name + ' stands.'); S.place(n.name, n.parent, (spot) => save({ spot, turn: n.turn || 0 }), { scan: n.scan, turn: n.turn || 0 }); }),
+          button('bl-btn coal sm', '<span>Turn left ' + TURN + '°</span>', () => turnBy(TURN)), button('bl-btn coal sm', '<span>Turn right ' + TURN + '°</span>', () => turnBy(-TURN)),
+          button('bl-btn coal sm', '<span>Quarter turn</span>', () => turnBy(90)),
+          button('chip pick' + (fine ? ' on' : ''), 'Fine', () => { fine = !fine; drawPanel(); }),
+          button('bl-btn ghost sm', '<span>Show it</span>', () => S.focus(n.name)));
+        const r2 = el('div', 'chips nudges');
+        const STEP = fine ? 0.01 : 0.05;
+        r2.append(el('span', 'nl', 'Nudge'), button('bl-btn coal sm', '<span>Left</span>', () => nudge(-STEP, 0, 0)), button('bl-btn coal sm', '<span>Right</span>', () => nudge(STEP, 0, 0)),
+          button('bl-btn coal sm', '<span>Back</span>', () => nudge(0, 0, -STEP)), button('bl-btn coal sm', '<span>Forward</span>', () => nudge(0, 0, STEP)),
+          button('bl-btn coal sm', '<span>Up</span>', () => nudge(0, STEP, 0)), button('bl-btn coal sm', '<span>Down</span>', () => nudge(0, -STEP, 0)));
+        const r3 = el('div', 'chips');
+        if (thing) r3.appendChild(button('bl-btn ghost sm', '<span>Open ' + esc(n.name) + '</span>', () => go({ k: 'item', name: n.name })));
+        r3.appendChild(button('bl-btn ghost sm', '<span>Take it out of the 3D view</span>', async () => { selected = null; const r = await API.parents(n.name, { spot: null }).catch(() => null); if (!r || !r.ok) toast('It could not be saved.'); await refresh(); }));
+        r3.appendChild(button('bl-btn ghost sm', '<span>Done</span>', () => { selected = null; drawPanel(); }));
+        box.append(r1, r2, r3);
+        panelBody.appendChild(box);
+      }
+      if (placed.length) {
+        const h = el('div', 'field', '<span>Highlight</span>'), hc = el('div', 'chips');
+        if (apps.length) {
+          const allOn = apps.every((a) => lit.has(a.name));
+          hc.appendChild(button('chip pick' + (allOn ? ' on' : ''), 'Appliances', () => { for (const a of apps) { if (allOn) lit.delete(a.name); else lit.add(a.name); } showLit(); drawPanel(); }));
+        }
+        for (const n of placed) hc.appendChild(button('chip pick' + (lit.has(n.name) ? ' on' : ''), esc(n.name), () => { if (lit.has(n.name)) lit.delete(n.name); else lit.add(n.name); showLit(); drawPanel(); }));
+        if (lit.size) hc.appendChild(button('bl-btn ghost sm', '<span>None</span>', () => { lit.clear(); showLit(); drawPanel(); }));
+        h.appendChild(hc); panelBody.appendChild(h);
+      }
+      if (t.unplaced.length) {
+        const pl = el('div', 'field', '<span>Place in 3D</span>'), pc = el('div', 'chips');
+        for (const u of t.unplaced) pc.appendChild(button('chip pick', esc(u.name) + (u.parent.toLowerCase() !== it.name.toLowerCase() ? ' <i>in ' + esc(u.parent) + '</i>' : ''), () => {
+          toast('Tap where ' + u.name + ' stands.');
+          S.place(u.name, u.parent, async (spot) => {
+            const r = await API.parents(u.name, { spot, turn: 0 }).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+            if (!r || !r.ok) { toast((r && r.error) || 'It could not be saved.', 5000); return; }
+            selected = u.name; await refresh();
+          }, { scan: u.scan, turn: 0 });
+        }));
+        pl.append(pc, el('p', 'hint', 'Choose a thing, then tap where it stands. A thing with its own scan stands there as itself; the others as a pin.'));
+        panelBody.appendChild(pl);
+      } else if (!placed.length) panelBody.appendChild(el('p', 'hint', 'Put things in ' + it.name + ' (on its page: Put a thing in), and they can be placed here.'));
+      const others = window.HomeScene.homes(items).filter((h) => h.toLowerCase() !== it.name.toLowerCase());
+      if (!it.where && others.length) {
+        const hf = el('div', 'field', '<span>Other homes</span>'), hc = el('div', 'chips');
+        for (const h of others) hc.appendChild(button('chip pick', esc(h), () => go({ k: 'scene', name: h }, { replace: true })));
+        hf.appendChild(hc); panelBody.appendChild(hf);
+      }
+    }
+    function builtPanel(t) {
+      const me = find(it.name); if (!me) return;
+      const pieces = (me.pieces || []).slice();
+      const savePieces = async (list, msg) => {
+        const r = await API.parents(me.name, { pieces: list }).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
+        if (!r || !r.ok) { toast((r && r.error) || 'It could not be saved.', 5000); return false; }
+        if (msg) toast(msg);
+        await refresh(); return true;
+      };
+      const pi = selected && /^piece:\d+$/.test(selected) ? +selected.slice(6) : -1;
+      if (pi >= 0 && pieces[pi]) {
+        const pc = pieces[pi], box = el('section', 'sel3d');
+        box.appendChild(el('div', 'selhead', '<b>' + esc(pc.of) + '</b><span>from the library</span>'));
+        const put = (ch) => { const next = pieces.slice(); next[pi] = Object.assign({}, pc, ch); S.moveNode(selected, ch.spot || null, ch.turn != null ? ch.turn : null); return savePieces(next); };
+        const TURN = fine ? 1 : 15, STEP = fine ? 0.01 : 0.05;
+        const r1 = el('div', 'chips');
+        r1.append(button('bl-btn gold sm', '<span>Move it</span>', () => { toast('Tap where ' + pc.of + ' stands.'); S.place(selected, me.name, (spot) => put({ spot }), { scan: (find(pc.of) || {}).scan, turn: pc.turn || 0 }); }),
+          button('bl-btn coal sm', '<span>Turn left ' + TURN + '°</span>', () => put({ turn: (pc.turn || 0) + TURN })), button('bl-btn coal sm', '<span>Turn right ' + TURN + '°</span>', () => put({ turn: (pc.turn || 0) - TURN })),
+          button('bl-btn coal sm', '<span>Quarter turn</span>', () => put({ turn: (pc.turn || 0) + 90 })), button('chip pick' + (fine ? ' on' : ''), 'Fine', () => { fine = !fine; drawPanel(); }));
+        const nudge = (dx, dy, dz) => put({ spot: [pc.spot[0] + dx, pc.spot[1] + dy, pc.spot[2] + dz] });
+        const r2 = el('div', 'chips nudges');
+        r2.append(el('span', 'nl', 'Nudge'), button('bl-btn coal sm', '<span>Left</span>', () => nudge(-STEP, 0, 0)), button('bl-btn coal sm', '<span>Right</span>', () => nudge(STEP, 0, 0)),
+          button('bl-btn coal sm', '<span>Back</span>', () => nudge(0, 0, -STEP)), button('bl-btn coal sm', '<span>Forward</span>', () => nudge(0, 0, STEP)));
+        const r3 = el('div', 'chips');
+        r3.append(button('bl-btn ghost sm', '<span>Take it out of this room</span>', () => { selected = null; savePieces(pieces.filter((_, k) => k !== pi), pc.of + ' is out of ' + me.name + '; the real ' + pc.of + ' was never moved.'); }),
+          button('bl-btn ghost sm', '<span>Done</span>', () => { selected = null; drawPanel(); }));
+        box.append(r1, r2, r3); panelBody.appendChild(box);
+      }
+      const lib = window.HomeScene.library(items);
+      const lf = el('div', 'field', '<span>From the library</span>'), lc = el('div', 'chips');
+      lc.appendChild(button('bl-btn gold sm', IC('plus', 13) + '<span>Add from the library</span>', () => choose({
+        title: 'What stands in ' + me.name + '?', list: lib.scans.filter((x) => x.name.toLowerCase() !== me.name.toLowerCase()).map((x) => x.name), current: [], allowNew: false,
+        done: (n) => { if (!n) return; const of = n[0]; toast('Tap where ' + of + ' stands.'); S.place('piece:new', me.name, (spot) => { selected = 'piece:' + pieces.length; savePieces(pieces.concat([{ of, spot, turn: 0 }])); }, { scan: (find(of) || {}).scan, turn: 0 }); },
+      })));
+      lc.appendChild(button('bl-btn ghost sm', '<span>Open the library</span>', () => go({ k: 'library' })));
+      lf.appendChild(lc);
+      if (!lib.scans.length) lf.appendChild(el('p', 'hint', 'Nothing in the library yet: give a thing a 3D scan (the couch, a lamp) and it can stand in any built room.'));
+      panelBody.appendChild(lf);
+      const sf = el('div', 'field', '<span>Room size (metres)</span>'), sr = el('div', 'chips dims');
+      const dims = me.built.slice();
+      ['Width', 'Depth', 'Height'].forEach((lab, k) => {
+        const inp = el('input'); Object.assign(inp, { type: 'number', min: 0.5, max: 50, step: 0.1, value: dims[k], inputMode: 'decimal' }); inp.setAttribute('aria-label', lab);
+        inp.addEventListener('change', async () => {
+          dims[k] = +inp.value; const b = HM.cleanBuilt(dims); if (!b) return;
+          const r = await API.parents(me.name, { built: b }).catch(() => null);
+          if (!r || !r.ok) toast('It could not be saved.'); else { await refresh(); S.frame(); }
+        });
+        const lb = el('label', 'dim', '<span>' + lab + '</span>'); lb.appendChild(inp); sr.appendChild(lb);
+      });
+      sf.appendChild(sr); panelBody.appendChild(sf);
+      const mf = el('div', 'field', '<span>Floor and walls</span>'), mc = el('div', 'chips');
+      for (const [key, lab] of [['floor', 'Floor'], ['walls', 'Walls']]) {
+        mc.appendChild(button('bl-btn coal sm', '<span>' + lab + ': ' + esc(me[key] || 'bare') + '</span>', () => choose({
+          title: lab + ' of ' + me.name, list: lib.materials.map((x) => x.name), current: me[key] ? [me[key]] : [], none: 'Bare', allowNew: false,
+          done: async (n) => { const r = await API.parents(me.name, { [key]: n ? n[0] : null }).catch((e) => ({ ok: false, error: String(e && e.message || e) })); if (!r || !r.ok) toast((r && r.error) || 'It could not be saved.', 5000); else await refresh(); },
+        })));
+      }
+      mc.appendChild(button('bl-btn ghost sm', IC('plus', 13) + '<span>Add a material</span>', () => go({ k: 'add', what: ['Material'] })));
+      mf.appendChild(mc);
+      if (!lib.materials.length) mf.appendChild(el('p', 'hint', 'A material is a photo of a surface (the oak floor, the wall paint), added as a thing of the kind Material. Take it straight on, a metre across.'));
+      panelBody.appendChild(mf);
+    }
+    let fine = false;
+    if (!it.where) { try { localStorage.setItem('home.last3d', it.name); } catch (e) {   } }
+    drawPanel();
+  }
+  function drawLibrary() {
+    const lib = window.HomeScene.library(items);
+    chrome('Library', lib.scans.length + ' scanned, ' + lib.materials.length + ' materials', true, null);
+    view.innerHTML = '';
+    const wrap = el('div', 'list');
+    const sec = (title, list, empty, extra) => {
+      wrap.appendChild(el('h2', 'sec', esc(title) + (list.length ? ' <span class="cnt">' + list.length + '</span>' : '')));
+      if (list.length) wrap.appendChild(grid(list, { where: true })); else wrap.appendChild(el('p', 'hint', empty));
+      if (extra) wrap.appendChild(extra);
+    };
+    sec('Scanned', lib.scans, 'Nothing is scanned yet. Give a thing a 3D scan on its page (Add a 3D scan); then it can stand in any room you build.');
+    const addMat = button('bl-btn coal sm libadd', IC('plus', 13) + '<span>Add a material</span>', () => go({ k: 'add', what: ['Material'] }));
+    sec('Materials', lib.materials, 'A material is a photo of a surface, a metre across: the oak floor, the wall paint, a tile. Add one and use it on the floor or walls of a built room.', addMat);
+    sec('Built rooms', lib.built, 'Open any thing and press Build it as a room: give it a size, a floor and walls, and stand things from the library in it.');
+    view.appendChild(wrap);
+  }
   let edit = null;
   const editing = () => !!(edit && edit.ta && edit.ta.isConnected && edit.ta.value !== edit.base);
   async function setParents(it, p, msg) {
@@ -573,6 +814,9 @@
     fw.appendChild(wr);
     const fk = el('div', 'field', '<span>What it is</span>');
     fk.appendChild(kindEditor((it.what || []).slice(), (list) => setParents(it, { what: list })));
+    const isApp = HM.isAppliance(it);
+    fk.appendChild(button('bl-btn ' + (isApp ? 'coal' : 'ghost') + ' sm appbtn', '<span>' + (isApp ? 'An appliance: tap to unmark' : 'Mark as an appliance') + '</span>', () =>
+      setParents(it, { what: isApp ? (it.what || []).filter((k) => k.toLowerCase() !== 'appliance') : (it.what || []).concat(['Appliance']) }, isApp ? it.name + ' is no longer marked as an appliance.' : it.name + ' is marked as an appliance.')));
     const fwi = el('div', 'field', '<span>Goes with</span>'), wi = el('div', 'chips');
     for (const n of HM.together(items, it.name)) {
       const other = find(n);
@@ -620,7 +864,7 @@
     cr.append(button('bl-btn coal sm', IC('minus', 13), () => setCount(+num.value - 1)), num, button('bl-btn coal sm', IC('plus', 13), () => setCount(+num.value + 1)));
     num.addEventListener('change', () => setCount(num.value));
     fc.appendChild(cr);
-    side.append(fw, fk, fc, fwi, wl, row);
+    side.append(fw, fk, fc, scanField(it), fwi, wl, row);
     box.append(ph, side);
     view.appendChild(box);
     const ins = HM.inside(items, it.name);
@@ -649,5 +893,5 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && editing()) saveWords(true); });
   chrome('Home', '', false, { label: 'Add a thing' });
   load();
-  window.HomeRoom = { reload: load, go, back, _screen: () => screen, _trail: () => trail.slice() };
+  window.HomeRoom = { reload: load, go, back, _screen: () => screen, _trail: () => trail.slice(), _addScan: (name, file) => addScan(find(name), file, null), _scene: () => scene3d };
 })();
