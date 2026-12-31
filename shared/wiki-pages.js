@@ -426,10 +426,17 @@
     f.appendChild(el('label', 'ed-lbl', 'Name'));
     const name = el('input', 'ed-in'); name.type = 'text'; name.placeholder = 'Dozche'; f.appendChild(name);
     const nameNote = el('div', 'twin'); f.appendChild(nameNote);
+    let sortAs = null;
     const kind = picker('Kind', [], { search: kindItems, allowNew: true, newHint: 'a new kind', confirmNew: (l) => newKind(l), max: 1, placeholder: 'City, Species, Place...', onChange: upd });
     const where = picker('Where', (prefill && prefill.where) || [], { search: (q) => pageItems(q), allowNew: true, confirmNew: async (l) => ({ name: P + l, label: l, isNew: true }) });
     const withp = picker('With', (prefill && prefill.with) || [], { search: (q) => pageItems(q), allowNew: true, confirmNew: async (l) => ({ name: P + l, label: l, isNew: true }) });
-    f.append(kind.el, where.el, withp.el);
+    f.append(kind.el);
+    f.appendChild(el('label', 'ed-lbl', 'Sort it as'));
+    sortAs = el('select', 'ed-in np-sort'); sortAs.setAttribute('aria-label', 'Sort it as');
+    [['', 'By its kind']].concat(M.TOPS.map(t => [t.name, 'A ' + t.name])).forEach(([v, t]) => { const o = el('option', '', t); o.value = v; sortAs.appendChild(o); });
+    sortAs.addEventListener('change', upd);
+    f.appendChild(sortAs);
+    f.append(where.el, withp.el);
     const aspect = el('div', 'seg np-aspect'); aspect.hidden = true;
     const asp = '08 Aura';
     f.appendChild(aspect);
@@ -441,14 +448,16 @@
     const cancel = el('button', 'bl-btn coal', 'Cancel'); cancel.type = 'button'; cancel.addEventListener('click', close);
     const go = el('button', 'bl-btn gold', 'Make the page'); go.type = 'button';
     bar.append(cancel, go); d.appendChild(bar);
+    function byHand() { const kt = topOfItem(kind.get()[0]); return sortAs && sortAs.value && sortAs.value !== kt ? sortAs.value : ''; }
     function upd() {
-      const top = topOfItem(kind.get()[0]);
+      if (!sortAs) return;
+      const top = byHand() || topOfItem(kind.get()[0]);
       aspect.hidden = true;
       const folder = top ? M.topFolder(top, asp) : null;
       const suit = top ? M.TOP_BY_NAME[top.toLowerCase()].suit : null;
       const lay = top ? M.layoutFor(W(), top, kindsOfItem(kind.get()[0])) : null;
       lands.textContent = top ? 'It lands in ' + C.folderOf(folder).num + ' ' + C.folderOf(folder).name + ', in ' + ({ domina: 'Domina', aura: 'Aura', magia: 'Magia' })[suit] + ', laid out as a ' + top + ': ' + lay.sections.join(', ') + (lay.facts.length ? '; facts ' + lay.facts.join(', ') : '') + '.' : 'Pick its kind: the kind decides the folder, the layout and the colour.';
-      go.disabled = !name.value.trim() || !top;
+      go.disabled = !name.value.trim() || !top || !kind.get()[0];
     }
     name.addEventListener('input', () => {
       nameNote.innerHTML = '';
@@ -462,12 +471,12 @@
       upd(); go.disabled = go.disabled || ex;
     });
     go.addEventListener('click', async () => {
-      const title = M.cleanTitle(name.value), k = kind.get()[0], top = topOfItem(k);
-      if (!title || !top) return;
+      const title = M.cleanTitle(name.value), k = kind.get()[0], hand = byHand(), top = hand || topOfItem(k);
+      if (!title || !top || !k) return;
       const folder = M.topFolder(top, asp);
       const lay = M.layoutFor(W(), top, kindsOfItem(k));
       const files = [{ rel: 'Evrynthing/' + folder + '/' + P + title + '.md', expect: null,
-        text: M.newPageText({ title, top, folder, what: [itemFm(k)], where: where.get().map(itemFm), with: withp.get().map(itemFm), line: one.value, sections: lay.sections, facts: lay.facts }) }];
+        text: M.newPageText({ title, top, topSet: !!hand, folder, what: [itemFm(k)], where: where.get().map(itemFm), with: withp.get().map(itemFm), line: one.value, sections: lay.sections, facts: lay.facts }) }];
       const made = new Set([(P + title).toLowerCase()]);
       files.push(...parentFiles([k], 'what', made), ...parentFiles(where.get(), 'where', made), ...parentFiles(withp.get(), 'with', made));
       go.disabled = true; go.textContent = 'Making it';

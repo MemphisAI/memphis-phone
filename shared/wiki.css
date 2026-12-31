@@ -1,5 +1,5 @@
 
-:root{ --void:#060605; --edge:#2B271F; --edge2:#3A3326; --ash:#938B7B; --dim:#6B6456; --text:#e4dcc9;
+:root{ --void:#060605; --edge:#2B271F; --edge2:#3A3326; --ash:#A79E8C; --dim:#8F8674; --text:#e4dcc9;
   --left:52px; --right:44px; --ease:cubic-bezier(.2,.8,.2,1); }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--void);color:var(--text);font-family:var(--bl-ui);overflow:hidden}
@@ -413,3 +413,8 @@ figure.ix-pic figcaption{display:none}
 .ix-out{margin-top:0}
 .mk-canon{display:inline-block;margin-left:6px;padding:0 6px;border:1px solid rgba(217,165,46,.5);border-radius:6px 2px 6px 2px;
   font:700 10px/16px var(--bl-ui,Jura,sans-serif);letter-spacing:.06em;text-transform:uppercase;color:var(--bl-gold,#D9A52E);vertical-align:1px}
+.main>.sec figure.pic.pic-in{float:none;clear:none;width:min(280px,100%);margin:8px 0 16px}
+.strip.right::before{content:"View and layers";position:absolute;left:0;right:0;bottom:22px;margin:auto;width:16px;writing-mode:vertical-rl;
+  font:700 11px var(--bl-ui);letter-spacing:.14em;text-transform:uppercase;color:var(--ash);white-space:nowrap;transition:opacity .15s;pointer-events:none}
+.strip.right:hover::before,.strip.right:focus-within::before,body.graph-on .strip.right::before{opacity:0}
+.strip:not(:hover):not(:focus-within) .nm,.strip:not(:hover):not(:focus-within) .ct{transition-duration:.06s}

@@ -60,7 +60,10 @@ html.kbbar .app{height:calc(var(--vvh,100dvh) - var(--top) - 50px)}
 .d2-spines{min-height:180px}
 .d2-book{grid-template-columns:1fr auto;gap:8px 12px}
 .d2-book .d2-cells{grid-column:1 / -1;order:3;flex-wrap:wrap;gap:6px}
-.d2-sq{min-width:22px;min-height:22px}
+.d2-sq{min-width:0;height:26px}
+.d2-act{flex:1 1 100%}   
+.drl-row{min-height:44px}
+.drl-lbl{font-size:11px}
 .d2-legend .grow{display:none}
 .orrery:not(.open) .orr-full{grid-template-rows:0fr}
 .inscol{top:auto;bottom:calc(78px + env(safe-area-inset-bottom));left:10px;transform:none;flex-direction:row;gap:8px}

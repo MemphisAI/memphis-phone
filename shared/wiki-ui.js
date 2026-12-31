@@ -61,9 +61,21 @@
     markLeft();
     updateTools();
     hydratePictures();
+    settlePics();
     if (window.__wikiAfterShow) { try { window.__wikiAfterShow(view); } catch (e) { console.error(e); } }
   }
   const picCache = new Map();
+  let picRO = null;
+  function settlePics() {
+    const main = page.querySelector('.main'); if (!main) return;
+    const fit = () => main.querySelectorAll(':scope > .sec figure.pic:not(.pic-in)').forEach(f => {
+      const sec = f.closest('.sec'), next = sec && sec.nextElementSibling;
+      if (next && f.getBoundingClientRect().top >= next.getBoundingClientRect().top - 1) f.classList.add('pic-in');
+    });
+    requestAnimationFrame(fit);
+    if (picRO) picRO.disconnect();
+    if (window.ResizeObserver) { picRO = new ResizeObserver(() => requestAnimationFrame(fit)); picRO.observe(main); }
+  }
   function hydratePictures() {
     page.querySelectorAll('figure.pic[data-src]').forEach(async (f) => {
       const n = f.dataset.src.split('/').pop();

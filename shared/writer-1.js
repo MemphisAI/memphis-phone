@@ -1134,7 +1134,7 @@ function dashboard(){
       <div class="d2-titles">
         <div class="dtag">${esc(MK.tag||'A trilogy in three books')}</div>
         <h1 class="dtitle">${esc(MK.title||'Evrynthing')}</h1>
-        <p class="dintro">${esc(MK.intro||'')}<span class="dintro-stats">${MK.intro?' · ':''}by ${esc(MK.author||'')}</span></p>
+        <p class="dintro">${esc(MK.intro||'')}<span class="dintro-stats">${MK.author?(MK.intro?' · ':'')+'by '+esc(MK.author):''}</span></p>
       </div>
       <button class="dsettings" id="dashSettings" title="Book settings">Settings</button>
     </div>

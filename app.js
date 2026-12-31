@@ -61,6 +61,7 @@
   badge.textContent = '';
   const right = el('button', 'corner', ''); right.type = 'button'; right.id = 't-right'; right.hidden = true;
   top.appendChild(right);
+  const cap = el('div', 'topcap'); cap.setAttribute('aria-hidden', 'true'); document.body.appendChild(cap);
   back.className = 'corner'; back.innerHTML = IC('chevron-left', 22); back.setAttribute('aria-label', 'Back');
   const corners = { tl: back, tr: right };
   for (const k of ['bl', 'br']) { const b = el('button', 'fab-c ' + k, ''); b.type = 'button'; b.hidden = true; document.body.appendChild(b); corners[k] = b; }
@@ -298,10 +299,10 @@
         if (cam) {
           let to = 30.5; try { const z = +(w.FLOCK_TUNING && w.FLOCK_TUNING.view && w.FLOCK_TUNING.view.startZoom); if (z >= 10 && z <= 100) to = z; } catch (e) { }
           const tall = () => f.clientWidth < f.clientHeight;
-          flockZ.wake = () => { const a = f.clientWidth / Math.max(1, f.clientHeight); return tall() ? Math.min(110, Math.max(to * 0.5, to * 0.3 / a)) : to; };
+          flockZ.wake = () => { const a = f.clientWidth / Math.max(1, f.clientHeight); return tall() ? Math.min(110, Math.max(to * 0.5, to * 0.36 / a)) : to; };
           flockZ.cam = cam; flockZ.w = w;
           cam.position.z = flockZ.wake() * 1.45; flockZoom(flockZ.wake(), 0.008);
-          w.addEventListener('resize', () => { cam.position.z = flockZ.wake(); });
+          w.addEventListener('resize', () => flockZoom(flockZ.wake(), 0.03));
         }
         flockState('listening');
         w.__flockPaused = roomNow !== 0 || document.visibilityState !== 'visible';
